@@ -7,6 +7,7 @@
   const DEFAULT_NOTE = "水印和记录在本机生成 · 不上传服务器";
   const NOTE_WITHOUT_WATERMARK = "信息写入原图元数据 · 不上传服务器";
   const WATERMARK_MAX_PIXELS = 24000000;
+  const WATERMARK_JPEG_QUALITY = 0.92;
   const WATERMARK_FONT = 'ui-sans-serif, system-ui, -apple-system, "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
   const MIME_TYPES = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
   const EXTENSIONS = { jpeg: "jpg", png: "png", webp: "webp" };
@@ -410,7 +411,7 @@
     }
   }
 
-  /* ---------- Validation and lossless download ---------- */
+  /* ---------- Validation and download ---------- */
 
   function validateForSave() {
     let firstInvalid = null;
@@ -550,6 +551,11 @@
     canvas.height = photo.height + layout.bandHeight;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas is not available");
+    // Watermarked photos are encoded as JPEG (not lossless PNG): a phone JPEG can grow
+    // by several megabytes when its decoded pixels are stored losslessly. Fill first so
+    // transparent source images composite onto the same warm paper color.
+    ctx.fillStyle = "#fffdf8";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(els.photoPreview, 0, 0, photo.width, photo.height);
@@ -559,9 +565,9 @@
     ctx.restore();
     const blob = await new Promise(function (resolve, reject) {
       canvas.toBlob(function (result) {
-        if (result && result.type === "image/png") resolve(result);
-        else reject(new Error("PNG export failed"));
-      }, "image/png");
+        if (result && result.type === "image/jpeg") resolve(result);
+        else reject(new Error("JPEG export failed"));
+      }, "image/jpeg", WATERMARK_JPEG_QUALITY);
     });
     return { blob: blob, height: canvas.height };
   }
@@ -592,7 +598,7 @@
       if (useWatermark) {
         const marked = await renderWatermarkedPhoto(state.photo, fields, savedAt);
         const bytes = new Uint8Array(await marked.blob.arrayBuffer());
-        outputFormat = "png";
+        outputFormat = "jpeg";
         output = metadata.embed(bytes, outputFormat, { location: fields.location, description: fields.description, savedAt: savedAt });
       } else {
         outputFormat = state.photo.format;
