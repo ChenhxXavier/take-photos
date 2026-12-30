@@ -4,7 +4,10 @@
 
   const metadata = window.FieldNoteMeta;
   const MAX_FILE_BYTES = 30 * 1024 * 1024;
-  const DEFAULT_NOTE = "信息写入图片元数据 · 不上传服务器";
+  const DEFAULT_NOTE = "水印和记录在本机生成 · 不上传服务器";
+  const NOTE_WITHOUT_WATERMARK = "信息写入原图元数据 · 不上传服务器";
+  const WATERMARK_MAX_PIXELS = 24000000;
+  const WATERMARK_FONT = 'ui-sans-serif, system-ui, -apple-system, "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
   const MIME_TYPES = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
   const EXTENSIONS = { jpeg: "jpg", png: "png", webp: "webp" };
 
@@ -34,7 +37,8 @@
     photo: null,
     fields: { location: "", description: "" },
     loadingPhoto: false,
-    saving: false
+    saving: false,
+    watermark: true
   };
 
   const $ = function (id) { return document.getElementById(id); };
@@ -77,6 +81,8 @@
     fieldError: $("fieldError"),
     sheetCancel: $("sheetCancel"),
     sheetApply: $("sheetApply"),
+    watermarkToggle: $("watermarkToggle"),
+    watermarkState: $("watermarkState"),
     liveRegion: $("liveRegion")
   };
 
@@ -99,7 +105,7 @@
     els.noteIcon.setAttribute("href", tone === "success" ? "#i-check" : tone === "error" ? "#i-close" : "#i-lock");
   }
 
-  function resetNote() { setNote(DEFAULT_NOTE, ""); }
+  function resetNote() { setNote(state.watermark ? DEFAULT_NOTE : NOTE_WITHOUT_WATERMARK, ""); }
 
   /* ---------- Field cards and their inline errors ---------- */
 
@@ -302,6 +308,8 @@
     els.cameraTrigger.disabled = busy;
     els.galleryTrigger.disabled = busy;
     els.saveButton.disabled = busy;
+    els.watermarkToggle.disabled = busy;
+    FIELD_KINDS.forEach(function (kind) { fieldTrigger(kind).disabled = busy; });
     if (state.loadingPhoto) els.photoFrame.setAttribute("aria-busy", "true");
     else els.photoFrame.removeAttribute("aria-busy");
     if (state.saving) els.saveButton.setAttribute("aria-busy", "true");
@@ -431,10 +439,131 @@
   }
 
   function pad2(value) { return String(value).padStart(2, "0"); }
-  function buildDownloadName(format) {
-    const now = new Date();
+  function buildDownloadName(format, when) {
+    const now = when || new Date();
     const stamp = now.getFullYear() + pad2(now.getMonth() + 1) + pad2(now.getDate()) + "_" + pad2(now.getHours()) + pad2(now.getMinutes()) + pad2(now.getSeconds());
     return "现场记录_" + stamp + "." + EXTENSIONS[format];
+  }
+
+  /* ---------- Visible footer watermark (added below the untouched photo area) ---------- */
+
+  function watermarkTime(date) {
+    return date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate())
+      + " " + pad2(date.getHours()) + ":" + pad2(date.getMinutes()) + ":" + pad2(date.getSeconds());
+  }
+
+  function wrapWatermarkText(ctx, text, maxWidth) {
+    const lines = [];
+    String(text).replace(/\r\n?/g, "\n").split("\n").forEach(function (paragraph) {
+      const chars = Array.from(paragraph.trim());
+      if (!chars.length) {
+        if (lines.length) lines.push("");
+        return;
+      }
+      let line = "";
+      for (const ch of chars) {
+        if (line && ctx.measureText(line + ch).width > maxWidth) {
+          lines.push(line);
+          line = ch === " " ? "" : ch;
+        } else {
+          line += ch;
+        }
+      }
+      if (line) lines.push(line);
+    });
+    if (!lines.length) lines.push("");
+    return lines;
+  }
+
+  function planWatermark(width, fields, date) {
+    const unit = width / 1080;
+    const r = function (n) { return Math.max(1, Math.round(n * unit)); };
+    const m = {
+      pad: Math.max(12, r(52)), top: Math.max(8, r(42)), bottom: Math.max(8, r(46)),
+      stripe: Math.max(2, r(6)), brandFont: Math.max(12, r(40)), timeFont: Math.max(10, r(29)),
+      labelFont: Math.max(10, r(25)), textFont: Math.max(12, r(31)),
+      lineHeight: Math.max(16, Math.round(Math.max(12, r(31)) * 1.48)),
+      headingGap: Math.max(6, r(20)), labelGap: Math.max(4, r(18)), itemGap: Math.max(4, r(16))
+    };
+    m.headerHeight = Math.round(m.brandFont * 1.25);
+    m.divider = Math.max(1, r(2));
+    let ctx = null;
+    try { ctx = document.createElement("canvas").getContext("2d"); } catch (_) { ctx = null; }
+    if (!ctx) throw new Error("Canvas is not available");
+    ctx.textBaseline = "middle";
+    ctx.font = "700 " + m.labelFont + "px " + WATERMARK_FONT;
+    m.labelWidth = Math.ceil(Math.max(ctx.measureText("地点").width, ctx.measureText("问题").width));
+    const textWidth = Math.max(1, width - m.pad * 2 - m.labelWidth - m.labelGap);
+    ctx.font = "500 " + m.textFont + "px " + WATERMARK_FONT;
+    const items = [
+      { label: "地点", lines: wrapWatermarkText(ctx, fields.location, textWidth) },
+      { label: "问题", lines: wrapWatermarkText(ctx, fields.description, textWidth) }
+    ];
+    let y = m.stripe + m.top;
+    const headerY = y + m.headerHeight / 2;
+    y += m.headerHeight + m.headingGap;
+    const dividerY = y;
+    y += m.divider + m.headingGap;
+    items.forEach(function (item, index) {
+      item.y = y;
+      y += item.lines.length * m.lineHeight;
+      if (index < items.length - 1) y += m.itemGap;
+    });
+    return { m: m, headerY: headerY, dividerY: dividerY, items: items, bandHeight: Math.ceil(y + m.bottom), time: watermarkTime(date) };
+  }
+
+  function paintWatermark(ctx, width, layout) {
+    const m = layout.m;
+    ctx.fillStyle = "#0f2a23";
+    ctx.fillRect(0, 0, width, layout.bandHeight);
+    ctx.fillStyle = "#f08a5c";
+    ctx.fillRect(0, 0, width, m.stripe);
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.font = "700 " + m.brandFont + "px " + WATERMARK_FONT;
+    ctx.fillText("现场记", m.pad, layout.headerY);
+    ctx.font = "600 " + m.timeFont + "px " + WATERMARK_FONT;
+    ctx.fillStyle = "#fffdf8";
+    ctx.textAlign = "right";
+    ctx.fillText(layout.time, width - m.pad, layout.headerY);
+    ctx.fillStyle = "rgba(255, 253, 248, 0.24)";
+    ctx.fillRect(m.pad, layout.dividerY, width - m.pad * 2, m.divider);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#f08a5c";
+    ctx.font = "700 " + m.labelFont + "px " + WATERMARK_FONT;
+    layout.items.forEach(function (item) {
+      ctx.fillText(item.label, m.pad, item.y + m.lineHeight / 2);
+    });
+    ctx.fillStyle = "#fffdf8";
+    ctx.font = "500 " + m.textFont + "px " + WATERMARK_FONT;
+    layout.items.forEach(function (item) {
+      item.lines.forEach(function (line, index) {
+        ctx.fillText(line, m.pad + m.labelWidth + m.labelGap, item.y + m.lineHeight / 2 + index * m.lineHeight);
+      });
+    });
+  }
+
+  async function renderWatermarkedPhoto(photo, fields, savedAt) {
+    const layout = planWatermark(photo.width, fields, savedAt);
+    const canvas = document.createElement("canvas");
+    canvas.width = photo.width;
+    canvas.height = photo.height + layout.bandHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas is not available");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(els.photoPreview, 0, 0, photo.width, photo.height);
+    ctx.save();
+    ctx.translate(0, photo.height);
+    paintWatermark(ctx, photo.width, layout);
+    ctx.restore();
+    const blob = await new Promise(function (resolve, reject) {
+      canvas.toBlob(function (result) {
+        if (result && result.type === "image/png") resolve(result);
+        else reject(new Error("PNG export failed"));
+      }, "image/png");
+    });
+    return { blob: blob, height: canvas.height };
   }
 
   function showSaveError(message) {
@@ -442,41 +571,57 @@
     els.saveError.hidden = false;
   }
 
-  function handleSave() {
+  async function handleSave() {
     if (state.loadingPhoto || state.saving) return;
     clearSaveError();
     if (!validateForSave()) return;
+    const savedAt = new Date();
+    const fields = { location: state.fields.location, description: state.fields.description };
+    const useWatermark = state.watermark;
+    if (useWatermark && state.photo.width * state.photo.height > WATERMARK_MAX_PIXELS) {
+      showSaveError("这张照片超过 2400 万像素，加水印可能耗尽手机内存。请关闭「现场水印」，改用原图保存。");
+      announce("照片像素过多，请关闭现场水印后保存原图。");
+      return;
+    }
     state.saving = true;
-    els.saveLabel.textContent = "正在生成…";
+    els.saveLabel.textContent = useWatermark ? "正在生成水印…" : "正在生成…";
     updateBusyUI();
     try {
-      const output = metadata.embed(state.photo.bytes, state.photo.format, {
-        location: state.fields.location,
-        description: state.fields.description
-      });
-      const check = metadata.read(output, state.photo.format);
-      if (check.status !== "ok" || check.data.location !== state.fields.location || check.data.description !== state.fields.description) {
+      let output;
+      let outputFormat;
+      if (useWatermark) {
+        const marked = await renderWatermarkedPhoto(state.photo, fields, savedAt);
+        const bytes = new Uint8Array(await marked.blob.arrayBuffer());
+        outputFormat = "png";
+        output = metadata.embed(bytes, outputFormat, { location: fields.location, description: fields.description, savedAt: savedAt });
+      } else {
+        outputFormat = state.photo.format;
+        output = metadata.embed(state.photo.bytes, outputFormat, { location: fields.location, description: fields.description, savedAt: savedAt });
+      }
+      const check = metadata.read(output, outputFormat);
+      if (check.status !== "ok" || check.data.location !== fields.location || check.data.description !== fields.description) {
         throw new Error("Saved record did not verify");
       }
-      const blob = new Blob([output], { type: MIME_TYPES[state.photo.format] });
+      const blob = new Blob([output], { type: MIME_TYPES[outputFormat] });
       const downloadUrl = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = downloadUrl;
-      anchor.download = buildDownloadName(state.photo.format);
+      anchor.download = buildDownloadName(outputFormat, savedAt);
       anchor.hidden = true;
       document.body.append(anchor);
       anchor.click();
       anchor.remove();
       window.setTimeout(function () { URL.revokeObjectURL(downloadUrl); }, 30000);
-      setNote("已生成新照片并开始下载，原图保持不变", "success");
+      setNote(useWatermark ? "已生成带水印的新照片并开始下载，原图保持不变" : "已生成新照片并开始下载，原图保持不变", "success");
     } catch (error) {
       console.error(error);
       resetNote();
-      showSaveError("生成新照片时遇到问题，请重试。原照片没有被改动。");
-      announce("生成新照片时遇到问题，请重试。原照片没有被改动。");
+      const message = useWatermark ? "生成带水印照片时遇到问题。请重试，或关闭「现场水印」后保存原图（原照片没有被改动）。" : "生成新照片时遇到问题，请重试。原照片没有被改动。";
+      showSaveError(message);
+      announce(message);
     } finally {
       state.saving = false;
-      els.saveLabel.textContent = "保存带信息的照片";
+      els.saveLabel.textContent = state.watermark ? "保存带水印的照片" : "保存原图（仅写入信息）";
       updateBusyUI();
     }
   }
@@ -521,6 +666,13 @@
     });
 
     els.saveButton.addEventListener("click", handleSave);
+    els.watermarkToggle.addEventListener("change", function () {
+      state.watermark = els.watermarkToggle.checked;
+      clearSaveError();
+      updateWatermarkUI();
+      resetNote();
+      announce(state.watermark ? "已开启现场水印，保存时附在照片底部。" : "已关闭现场水印，将无损保存原图并写入信息。");
+    });
 
     window.addEventListener("pagehide", function (event) {
       if (!event.persisted && state.photo) URL.revokeObjectURL(state.photo.objectUrl);
@@ -530,9 +682,18 @@
   function init() {
     updateFieldUI("location");
     updateFieldUI("description");
+    updateWatermarkUI();
     resetNote();
     updateBusyUI();
     bindEvents();
+  }
+
+  function updateWatermarkUI() {
+    els.watermarkToggle.checked = state.watermark;
+    els.watermarkState.textContent = state.watermark ? "已开启" : "已关闭";
+    if (!state.saving && !state.loadingPhoto) {
+      els.saveLabel.textContent = state.watermark ? "保存带水印的照片" : "保存原图（仅写入信息）";
+    }
   }
 
   init();

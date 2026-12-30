@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f3f0e7">
   <meta name="description" content="现场记：拍照或上传照片，把地点和问题描述以 JSON 写入新照片，并在本机保存。">
+  <meta name="description" content="现场记：拍照或上传照片，写下地点和问题，在本机保存带现场水印的新照片。">
   <title>现场记 · 把记录留在照片里</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
@@ -58,7 +59,7 @@
 
     <section class="hero" aria-labelledby="pageTitle">
       <h1 id="pageTitle">拍下现场，<span class="title-accent">记清问题</span></h1>
-      <p>选张照片，写下地点和问题。信息随图保存，不压缩原图。</p>
+      <p>选张照片，写下地点和问题。保存时在本机加上现场水印。</p>
     </section>
 
     <section class="photo-card" aria-label="现场照片">
@@ -84,6 +85,20 @@
       <input id="galleryInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
     </section>
 
+    <section class="watermark" aria-labelledby="watermarkTitle">
+      <div class="watermark-copy">
+        <div class="watermark-head">
+          <h2 id="watermarkTitle">现场水印</h2>
+          <span class="watermark-state" id="watermarkState">已开启</span>
+        </div>
+        <p id="watermarkHelp">保存时附在底部：时间、地点、问题</p>
+      </div>
+      <label class="watermark-control">
+        <input id="watermarkToggle" type="checkbox" role="switch" checked aria-labelledby="watermarkTitle" aria-describedby="watermarkHelp">
+        <span class="watermark-track" aria-hidden="true"></span>
+      </label>
+    </section>
+
     <section class="fields" aria-label="补充信息">
       <div class="field" data-field="location">
         <button class="field-trigger is-empty" id="locationTrigger" type="button" aria-haspopup="dialog" aria-controls="fieldDialog" aria-describedby="locationError">
@@ -105,12 +120,12 @@
 
     <button class="save-button" id="saveButton" type="button" aria-describedby="note">
       <svg aria-hidden="true"><use href="#i-download"/></svg>
-      <span id="saveLabel">保存带信息的照片</span>
+      <span id="saveLabel">保存带水印的照片</span>
     </button>
     <p class="inline-error save-error" id="saveError" role="alert" hidden></p>
     <p class="bottom-note" id="note" role="status" aria-live="polite">
       <svg class="note-icon" aria-hidden="true"><use id="noteIcon" href="#i-lock"/></svg>
-      <span id="noteText">信息写入图片元数据 · 不上传服务器</span>
+      <span id="noteText">水印和记录在本机生成 · 不上传服务器</span>
     </p>
   </main>
 
