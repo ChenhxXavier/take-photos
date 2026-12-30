@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f0e7">
+  <meta name="description" content="现场记：拍照或上传照片，把地点和问题描述以 JSON 写入新照片，并在本机保存。">
+  <title>现场记 · 把记录留在照片里</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="metadata.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <svg class="icon-sprite" width="0" height="0" aria-hidden="true" focusable="false">
+    <symbol id="i-camera" viewBox="0 0 24 24">
+      <path d="M4 8.5h3l1.4-2h7.2L17 8.5h3a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18v-8A1.5 1.5 0 0 1 4 8.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      <circle cx="12" cy="13.7" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    </symbol>
+    <symbol id="i-image" viewBox="0 0 24 24">
+      <rect x="3" y="4.5" width="18" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+      <circle cx="8.5" cy="9.5" r="1.5" fill="currentColor"/>
+      <path d="m4 16.6 4.5-4.1 3.5 3 2.4-2 5.6 5.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24">
+      <path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24">
+      <rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+      <path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      <circle cx="12" cy="15" r="1.2" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24">
+      <path d="M12 3.5v11.5m-4.5-4.5L12 15l4.5-4.5M4.5 20h15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path d="m5 12.5 4.5 4.5L19 6.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-close" viewBox="0 0 24 24">
+      <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+    </symbol>
+  </svg>
+
+  <main class="app" id="main">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="11" fill="currentColor"/>
+          <path d="M9.5 14.5v-2.3a2.2 2.2 0 0 1 2.2-2.2h2.5m9.8 0h2.5a2.2 2.2 0 0 1 2.2 2.2v2.3m0 7v2.3a2.2 2.2 0 0 1-2.2 2.2h-2.5m-9.8 0H11.7a2.2 2.2 0 0 1-2.2-2.2v-2.3" fill="none" stroke="#fffdf8" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="18" cy="18" r="3.3" fill="#f08a5c"/>
+        </svg>
+        <span class="brand-name">现场记</span>
+      </div>
+      <span class="local-chip"><svg aria-hidden="true"><use href="#i-lock"/></svg>本机处理</span>
+    </header>
+
+    <section class="hero" aria-labelledby="pageTitle">
+      <h1 id="pageTitle">拍下现场，<span class="title-accent">记清问题</span></h1>
+      <p>选张照片，写下地点和问题。信息随图保存，不压缩原图。</p>
+    </section>
+
+    <section class="photo-card" aria-label="现场照片">
+      <div class="photo-frame is-empty" id="photoFrame">
+        <div class="photo-empty" id="photoEmpty">
+          <span class="photo-empty-mark" aria-hidden="true"><svg><use href="#i-camera"/></svg></span>
+          <p class="photo-empty-title">添加一张现场照片</p>
+        </div>
+        <img class="photo-preview" id="photoPreview" alt="" decoding="async" hidden>
+        <span class="read-badge" id="readBadge" hidden><svg aria-hidden="true"><use href="#i-check"/></svg>已读取图片里的记录</span>
+        <div class="photo-actions" id="photoActions" aria-label="照片来源">
+          <button class="photo-action photo-action--camera" id="cameraTrigger" type="button" aria-describedby="photoInfo photoError">
+            <svg aria-hidden="true"><use href="#i-camera"/></svg>拍照
+          </button>
+          <button class="photo-action photo-action--gallery" id="galleryTrigger" type="button" aria-describedby="photoInfo photoError">
+            <svg aria-hidden="true"><use href="#i-image"/></svg>上传照片
+          </button>
+        </div>
+      </div>
+      <p class="photo-info" id="photoInfo">支持 JPG、PNG、WebP · 最大 30 MB</p>
+      <p class="inline-error" id="photoError" role="alert" hidden></p>
+      <input id="cameraInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
+      <input id="galleryInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+    </section>
+
+    <section class="fields" aria-label="补充信息">
+      <div class="field" data-field="location">
+        <button class="field-trigger is-empty" id="locationTrigger" type="button" aria-haspopup="dialog" aria-controls="fieldDialog" aria-describedby="locationError">
+          <span class="field-kicker">地点 <span class="required">必选</span></span>
+          <span class="field-value" id="locationValue">选择地点</span>
+          <svg class="field-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+        </button>
+        <p class="inline-error" id="locationError" role="alert" hidden></p>
+      </div>
+      <div class="field" data-field="description">
+        <button class="field-trigger is-empty" id="descriptionTrigger" type="button" aria-haspopup="dialog" aria-controls="fieldDialog" aria-describedby="descriptionError">
+          <span class="field-kicker">问题描述 <span class="required">必选</span></span>
+          <span class="field-value" id="descriptionValue">选择问题描述</span>
+          <svg class="field-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+        </button>
+        <p class="inline-error" id="descriptionError" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <button class="save-button" id="saveButton" type="button" aria-describedby="note">
+      <svg aria-hidden="true"><use href="#i-download"/></svg>
+      <span id="saveLabel">保存带信息的照片</span>
+    </button>
+    <p class="inline-error save-error" id="saveError" role="alert" hidden></p>
+    <p class="bottom-note" id="note" role="status" aria-live="polite">
+      <svg class="note-icon" aria-hidden="true"><use id="noteIcon" href="#i-lock"/></svg>
+      <span id="noteText">信息写入图片元数据 · 不上传服务器</span>
+    </p>
+  </main>
+
+  <dialog class="field-dialog" id="fieldDialog" aria-labelledby="sheetTitle" aria-describedby="sheetDescription">
+    <form class="sheet" id="fieldForm" novalidate>
+      <div class="sheet-head">
+        <div>
+          <h2 id="sheetTitle">地点</h2>
+          <p class="sheet-description" id="sheetDescription">点选一项，或直接在下方修改文字。</p>
+        </div>
+        <button class="icon-button" id="sheetClose" type="button" aria-label="关闭">
+          <svg aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </div>
+
+      <fieldset class="option-set">
+        <legend class="sr-only" id="optionLegend">快速选项</legend>
+        <div class="sheet-options" id="sheetOptions"></div>
+      </fieldset>
+
+      <div class="sheet-edit">
+        <div class="edit-head">
+          <label id="fieldInputLabel" for="fieldInput">地点内容（可编辑）</label>
+          <span class="edit-state" id="editState" hidden>已修改</span>
+        </div>
+        <textarea id="fieldInput" rows="2" maxlength="40" placeholder="" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-describedby="editHelp editCount fieldError"></textarea>
+        <div class="edit-meta"><span id="editHelp">最多 40 字</span><span id="editCount">0 / 40</span></div>
+        <p class="inline-error" id="fieldError" role="alert" hidden></p>
+      </div>
+
+      <div class="sheet-actions">
+        <button class="button-secondary" id="sheetCancel" type="button">取消</button>
+        <button class="button-primary" id="sheetApply" type="button">确定</button>
+      </div>
+    </form>
+  </dialog>
+
+  <p class="sr-only" id="liveRegion" aria-live="polite" aria-atomic="true"></p>
+  <noscript><p class="noscript">请启用 JavaScript 后使用现场记。所有处理都在本机完成。</p></noscript>
+</body>
+</html>
