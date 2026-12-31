@@ -38,6 +38,9 @@
     <symbol id="i-download" viewBox="0 0 24 24">
       <path d="M12 3.5v11.5m-4.5-4.5L12 15l4.5-4.5M4.5 20h15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="i-share" viewBox="0 0 24 24">
+      <path d="M12 15V3.5M8 7.5l4-4 4 4M5.5 11.5v6.8a1.7 1.7 0 0 0 1.7 1.7h9.6a1.7 1.7 0 0 0 1.7-1.7v-6.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
     <symbol id="i-check" viewBox="0 0 24 24">
       <path d="m5 12.5 4.5 4.5L19 6.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
@@ -211,6 +214,33 @@
         <button class="button-primary" id="sheetApply" type="button">确定</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog class="field-dialog export-dialog" id="exportDialog" aria-labelledby="exportTitle">
+    <div class="sheet export-sheet">
+      <div class="export-head">
+        <div class="export-heading">
+          <span class="export-mark" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
+          <h2 id="exportTitle">照片已生成</h2>
+        </div>
+        <button class="icon-button" id="exportClose" type="button" aria-label="关闭保存面板">
+          <svg aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </div>
+      <p class="export-hint" id="exportHint" role="status" hidden></p>
+      <p class="inline-error export-error" id="exportError" role="alert" hidden></p>
+      <button class="save-button export-share" id="shareButton" type="button" hidden>
+        <svg aria-hidden="true"><use href="#i-share"/></svg>
+        <span id="shareLabel">分享照片</span>
+      </button>
+      <details class="export-fallback" id="exportFallback">
+        <summary>
+          <span>逐张保存</span>
+          <span class="export-summary-meta"><span id="exportCount">0 张</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></span>
+        </summary>
+        <ol class="export-list" id="exportList"></ol>
+      </details>
+    </div>
   </dialog>
 
   <p class="sr-only" id="liveRegion" aria-live="polite" aria-atomic="true"></p>

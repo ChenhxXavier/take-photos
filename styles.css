@@ -396,6 +396,34 @@ svg { display: block; }
 .button-primary { border-color: var(--brand); background: var(--brand); color: #fffdf8; }
 .button-secondary:active, .button-primary:active { transform: translateY(1px); }
 
+/* Save result sheet: share the whole batch, or fall back to explicit per-photo saves. */
+.export-sheet { max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain; }
+.export-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0 12px; }
+.export-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.export-mark { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--brand-soft); color: var(--brand); }
+.export-mark svg { width: 19px; height: 19px; }
+.export-head h2 { margin: 0; font-family: var(--font-serif); font-size: 23px; font-weight: 800; line-height: 1.3; letter-spacing: 0.02em; }
+.export-head .icon-button { margin-top: 0; }
+.export-hint { margin: 0 0 10px; padding: 9px 11px; border-radius: 11px; background: var(--brand-tint); color: var(--ink-soft); font-size: 13px; font-weight: 600; line-height: 1.45; text-align: center; }
+.export-hint.is-success { background: var(--brand-soft); color: var(--brand); }
+.export-error { margin: 0 0 10px; padding: 9px 11px; border-radius: 11px; background: var(--danger-soft); text-align: center; }
+.export-share { margin: 0 0 4px; }
+.export-fallback { margin-top: 8px; border-top: 1px solid var(--line); }
+.export-fallback summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 0 4px; border-radius: 10px; list-style: none; cursor: pointer; color: var(--ink); font-size: 14px; font-weight: 650; user-select: none; }
+.export-fallback summary::-webkit-details-marker { display: none; }
+.export-summary-meta { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.export-summary-meta svg { width: 16px; height: 16px; transition: transform 160ms ease; }
+.export-fallback[open] summary svg { transform: rotate(90deg); }
+.export-list { display: grid; gap: 8px; margin: 0; padding: 2px 0 4px; list-style: none; }
+.export-item { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 62px; padding: 7px 10px 7px 7px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-raised); color: var(--ink); text-decoration: none; transition: border-color 140ms ease, background-color 140ms ease; }
+.export-thumb { display: block; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 9px; background: var(--brand-soft); object-fit: cover; }
+.export-item-copy { display: grid; gap: 1px; min-width: 0; }
+.export-item-title { font-size: 14px; font-weight: 700; line-height: 1.4; }
+.export-item-name { overflow: hidden; color: var(--muted); font-size: 11px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.export-save { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 7px; color: var(--brand); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.export-save svg { width: 16px; height: 16px; }
+
+
 /* Pointer-only hover polish. */
 @media (hover: hover) and (pointer: fine) {
   .photo-action--camera:hover { border-color: var(--brand-dark); background: var(--brand-dark); }
@@ -414,6 +442,8 @@ svg { display: block; }
   .inherit-button:hover { border-color: var(--brand); background: var(--brand-soft); }
   .button-secondary:hover { background: var(--brand-soft); border-color: var(--brand); }
   .button-primary:hover { background: var(--brand-dark); border-color: var(--brand-dark); }
+  .export-item:hover { border-color: var(--brand); background: var(--brand-tint); }
+  .export-fallback summary:hover { background: var(--brand-tint); }
 }
 
 @media (min-width: 420px) {
@@ -467,6 +497,12 @@ svg { display: block; }
   .photo-field { padding-left: 7px; padding-right: 6px; }
   .section-head { gap: 8px; }
   .sheet { padding-left: 14px; padding-right: 14px; }
+  .export-head { gap: 8px; }
+  .export-head h2 { font-size: 21px; }
+  .export-mark { width: 34px; height: 34px; }
+  .export-item { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; padding-right: 7px; }
+  .export-thumb { width: 44px; height: 44px; }
+  .export-save { padding: 0 4px; }
   .bottom-note { font-size: 11px; }
 }
 

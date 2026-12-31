@@ -64,6 +64,10 @@
     fieldInputLabel: $("fieldInputLabel"), editState: $("editState"), fieldInput: $("fieldInput"),
     editCount: $("editCount"), fieldError: $("fieldError"),
     useBatchButton: $("useBatchButton"), sheetCancel: $("sheetCancel"), sheetApply: $("sheetApply"),
+    exportDialog: $("exportDialog"), exportTitle: $("exportTitle"), exportClose: $("exportClose"),
+    exportHint: $("exportHint"), exportError: $("exportError"), shareButton: $("shareButton"),
+    shareLabel: $("shareLabel"), exportFallback: $("exportFallback"), exportCount: $("exportCount"),
+    exportList: $("exportList"),
     liveRegion: $("liveRegion")
   };
 
@@ -71,6 +75,7 @@
   let dialogContext = null;
   let dialogOpener = null;
   let announcementTimer = 0;
+  let exportSession = null;
 
   function announce(message) {
     window.clearTimeout(announcementTimer);
@@ -800,11 +805,14 @@
 
   /* ---------- Download names and the visible footer watermark ---------- */
 
-  function buildDownloadName(format, when, index, total) {
-    const stamp = when.getFullYear() + pad2(when.getMonth() + 1) + pad2(when.getDate())
+  function localStamp(when) {
+    return when.getFullYear() + pad2(when.getMonth() + 1) + pad2(when.getDate())
       + "_" + pad2(when.getHours()) + pad2(when.getMinutes()) + pad2(when.getSeconds());
+  }
+
+  function buildDownloadName(format, when, index, total) {
     const sequence = total > 1 ? "_" + pad2(index + 1) : "";
-    return "现场记录_" + stamp + sequence + "." + EXTENSIONS[format];
+    return "现场记录_" + localStamp(when) + sequence + "." + EXTENSIONS[format];
   }
 
   function watermarkTime(date) {
@@ -947,6 +955,149 @@
     window.setTimeout(function () { URL.revokeObjectURL(downloadUrl); }, 60000);
   }
 
+  function setExportHint(message, tone) {
+    els.exportHint.textContent = message;
+    els.exportHint.hidden = !message;
+    els.exportHint.classList.toggle("is-success", tone === "success");
+  }
+
+  function disposeExportSession() {
+    const session = exportSession;
+    if (!session) return;
+    exportSession = null;
+    session.urls.forEach(function (url) { URL.revokeObjectURL(url); });
+    els.exportList.replaceChildren();
+    document.documentElement.classList.remove("is-sheet-open");
+  }
+
+  function onExportClosed() {
+    disposeExportSession();
+    if (!els.saveButton.disabled) els.saveButton.focus({ preventScroll: true });
+  }
+
+  function openExportDialog(outputs, savedAt) {
+    if (exportSession) disposeExportSession();
+
+    let files;
+    const urls = [];
+    try {
+      files = outputs.map(function (output) {
+        return new File([output.bytes], output.name, { type: output.type, lastModified: savedAt.getTime() });
+      });
+      files.forEach(function (file) { urls.push(URL.createObjectURL(file)); });
+    } catch (error) {
+      urls.forEach(function (url) { URL.revokeObjectURL(url); });
+      throw error;
+    }
+
+    let shareSupported = false;
+    try {
+      shareSupported = typeof navigator.share === "function"
+        && (typeof navigator.canShare !== "function" || navigator.canShare({ files: files }));
+    } catch (_) { shareSupported = false; }
+
+    const session = { files: files, urls: urls, shareSupported: shareSupported, sharing: false };
+    exportSession = session;
+
+    els.exportTitle.textContent = files.length + " 张照片已生成";
+    els.exportCount.textContent = files.length + " 张";
+    els.exportList.replaceChildren();
+    files.forEach(function (file, index) {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.className = "export-item";
+      link.href = urls[index];
+      link.download = file.name;
+      link.dataset.exportIndex = String(index);
+      link.setAttribute("aria-label", "保存第 " + (index + 1) + " 张照片");
+
+      const thumb = document.createElement("img");
+      thumb.className = "export-thumb";
+      thumb.src = urls[index];
+      thumb.alt = "";
+      thumb.loading = "lazy";
+      thumb.decoding = "async";
+
+      const copy = document.createElement("span");
+      copy.className = "export-item-copy";
+      const ordinal = document.createElement("span");
+      ordinal.className = "export-item-title";
+      ordinal.textContent = "第 " + (index + 1) + " 张";
+      const name = document.createElement("span");
+      name.className = "export-item-name";
+      name.textContent = file.name;
+      copy.append(ordinal, name);
+
+      const action = document.createElement("span");
+      action.className = "export-save";
+      action.append(icon("i-download"), document.createTextNode("保存"));
+
+      link.append(thumb, copy, action);
+      item.append(link);
+      els.exportList.append(item);
+    });
+
+    els.shareLabel.textContent = "分享 " + files.length + " 张照片";
+    els.shareButton.disabled = false;
+    els.shareButton.removeAttribute("aria-busy");
+    els.shareButton.hidden = !shareSupported;
+    els.exportFallback.open = !shareSupported;
+    els.exportError.textContent = "";
+    els.exportError.hidden = true;
+    setExportHint(shareSupported ? "" : "当前浏览器不能分享多张，请逐张保存。", "");
+
+    try {
+      els.exportDialog.showModal();
+      document.documentElement.classList.add("is-sheet-open");
+      if (shareSupported) {
+        els.shareButton.focus({ preventScroll: true });
+      } else {
+        const firstDownload = els.exportList.querySelector(".export-item");
+        if (firstDownload) firstDownload.focus({ preventScroll: true });
+      }
+      announce(files.length + " 张照片已生成。");
+    } catch (error) {
+      if (els.exportDialog.open) els.exportDialog.close();
+      disposeExportSession();
+      throw error;
+    }
+  }
+
+  async function shareGeneratedPhotos() {
+    const session = exportSession;
+    if (!session || session.sharing || !session.shareSupported) return;
+    session.sharing = true;
+    els.shareButton.disabled = true;
+    els.shareButton.setAttribute("aria-busy", "true");
+    els.shareLabel.textContent = "正在打开分享…";
+    els.exportError.textContent = "";
+    els.exportError.hidden = true;
+    setExportHint("", "");
+
+    try {
+      await navigator.share({ files: session.files });
+      if (exportSession !== session) return;
+      setExportHint("已交给系统，请确认保存位置。", "success");
+    } catch (error) {
+      if (exportSession !== session) return;
+      if (error && error.name === "AbortError") {
+        setExportHint("已取消分享。", "");
+      } else {
+        els.exportError.textContent = "没有打开系统分享。请重试，或在下方逐张保存。";
+        els.exportError.hidden = false;
+        els.exportFallback.open = true;
+        announce("没有打开系统分享，请重试或逐张保存。");
+      }
+    } finally {
+      if (exportSession === session) {
+        session.sharing = false;
+        els.shareButton.disabled = false;
+        els.shareButton.removeAttribute("aria-busy");
+        els.shareLabel.textContent = "分享 " + session.files.length + " 张照片";
+      }
+    }
+  }
+
   async function handleSave() {
     if (state.loadingPhoto || state.saving) return;
     clearSaveError();
@@ -978,8 +1129,10 @@
       : (useWatermark ? "正在生成 1/" + total + " 张…" : "正在保存 1/" + total + " 张…");
     updateBusyUI();
     let failedIndex = 0;
+    let generatedAll = false;
 
     try {
+      const outputs = [];
       for (let index = 0; index < total; index += 1) {
         failedIndex = index;
         if (total > 1) {
@@ -1006,16 +1159,25 @@
         if (check.status !== "ok" || check.data.location !== fields.location || check.data.description !== fields.description) {
           throw new Error("Saved record did not verify");
         }
-        const blob = new Blob([output], { type: MIME_TYPES[outputFormat] });
-        startDownload(blob, buildDownloadName(outputFormat, savedAt, index, total));
+        outputs.push({ name: buildDownloadName(outputFormat, savedAt, index, total), bytes: output, type: MIME_TYPES[outputFormat] });
       }
 
-      setNote(total === 1 ? "已保存，正在下载" : "已保存 " + total + " 张，正在下载", "success");
+      generatedAll = true;
+      if (total === 1) {
+        startDownload(new Blob([outputs[0].bytes], { type: outputs[0].type }), outputs[0].name);
+        setNote("已保存，正在下载", "success");
+      } else {
+        openExportDialog(outputs, savedAt);
+      }
     } catch (error) {
       console.error(error);
       resetNote();
       let message;
-      if (total === 1) {
+      if (generatedAll && total > 1) {
+        message = "照片已生成，但保存面板没有打开。请重试；原照片没有被改动。";
+      } else if (generatedAll) {
+        message = "照片已生成，但下载没有开始。请重试。原照片没有被改动。";
+      } else if (total === 1) {
         message = useWatermark
           ? "生成带水印照片时遇到问题。请重试，或关闭「现场水印」后保存原图（原照片没有被改动）。"
           : "生成新照片时遇到问题，请重试。原照片没有被改动。";
@@ -1033,7 +1195,7 @@
     }
   }
 
-  /* ---------- Events ---------- */
+/* ---------- Events ---------- */
 
   function bindEvents() {
     els.cameraTrigger.addEventListener("click", function () { els.cameraInput.click(); });
@@ -1098,6 +1260,12 @@
     });
 
     els.saveButton.addEventListener("click", handleSave);
+    els.shareButton.addEventListener("click", shareGeneratedPhotos);
+    els.exportClose.addEventListener("click", function () { els.exportDialog.close(); });
+    els.exportDialog.addEventListener("click", function (event) {
+      if (event.target === els.exportDialog) els.exportDialog.close();
+    });
+    els.exportDialog.addEventListener("close", onExportClosed);
     els.watermarkToggle.addEventListener("change", function () {
       state.watermark = els.watermarkToggle.checked;
       clearSaveError();
@@ -1108,7 +1276,10 @@
     });
 
     window.addEventListener("pagehide", function (event) {
-      if (!event.persisted) state.photos.forEach(function (photo) { URL.revokeObjectURL(photo.objectUrl); });
+      if (!event.persisted) {
+        disposeExportSession();
+        state.photos.forEach(function (photo) { URL.revokeObjectURL(photo.objectUrl); });
+      }
     });
   }
 
