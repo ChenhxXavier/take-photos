@@ -1,22 +1,22 @@
-/* 现场记 — single-screen UI. All image handling stays inside this browser. */
+/* 现场记 — photo-first batch UI. All image handling stays inside this browser. */
 (function () {
   "use strict";
 
   const metadata = window.FieldNoteMeta;
   const MAX_FILE_BYTES = 30 * 1024 * 1024;
-  const DEFAULT_NOTE = "水印和记录在本机生成 · 不上传服务器";
-  const NOTE_WITHOUT_WATERMARK = "信息写入原图元数据 · 不上传服务器";
   const WATERMARK_MAX_PIXELS = 24000000;
   const WATERMARK_JPEG_QUALITY = 0.92;
   const WATERMARK_FONT = 'ui-sans-serif, system-ui, -apple-system, "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
   const MIME_TYPES = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
   const EXTENSIONS = { jpeg: "jpg", png: "png", webp: "webp" };
+  const DEFAULT_PHOTO_INFO = "支持 JPG、PNG、WebP · 每张最大 30 MB";
 
   const FIELD_META = {
     location: {
       label: "地点",
+      shortLabel: "地点",
       emptyText: "选择地点",
-      inputLabel: "地点内容（可编辑）",
+      inputLabel: "地点内容",
       maxLength: 40,
       placeholder: "例如：3栋2单元右侧电梯口",
       requiredMessage: "请先选择地点。",
@@ -24,8 +24,9 @@
     },
     description: {
       label: "问题描述",
+      shortLabel: "问题",
       emptyText: "选择问题描述",
-      inputLabel: "问题描述内容（可编辑）",
+      inputLabel: "问题描述内容",
       maxLength: 80,
       placeholder: "例如：按钮有明显污渍，已持续一周",
       requiredMessage: "请先选择问题描述。",
@@ -35,8 +36,9 @@
   const FIELD_KINDS = ["location", "description"];
 
   const state = {
-    photo: null,
-    fields: { location: "", description: "" },
+    photos: [],
+    batchFields: { location: "", description: "" },
+    view: "capture",
     loadingPhoto: false,
     saving: false,
     watermark: true
@@ -44,50 +46,29 @@
 
   const $ = function (id) { return document.getElementById(id); };
   const els = {
-    photoFrame: $("photoFrame"),
-    photoEmpty: $("photoEmpty"),
-    photoPreview: $("photoPreview"),
-    readBadge: $("readBadge"),
-    photoActions: $("photoActions"),
-    cameraTrigger: $("cameraTrigger"),
-    galleryTrigger: $("galleryTrigger"),
-    cameraInput: $("cameraInput"),
-    galleryInput: $("galleryInput"),
-    photoInfo: $("photoInfo"),
-    photoError: $("photoError"),
-    locationTrigger: $("locationTrigger"),
-    locationValue: $("locationValue"),
-    locationError: $("locationError"),
-    descriptionTrigger: $("descriptionTrigger"),
-    descriptionValue: $("descriptionValue"),
-    descriptionError: $("descriptionError"),
-    saveButton: $("saveButton"),
-    saveLabel: $("saveLabel"),
-    saveError: $("saveError"),
-    note: $("note"),
-    noteText: $("noteText"),
-    noteIcon: $("noteIcon"),
-    fieldDialog: $("fieldDialog"),
-    fieldForm: $("fieldForm"),
-    sheetTitle: $("sheetTitle"),
-    sheetDescription: $("sheetDescription"),
-    sheetClose: $("sheetClose"),
-    optionLegend: $("optionLegend"),
-    sheetOptions: $("sheetOptions"),
-    fieldInputLabel: $("fieldInputLabel"),
-    editState: $("editState"),
-    fieldInput: $("fieldInput"),
-    editHelp: $("editHelp"),
-    editCount: $("editCount"),
-    fieldError: $("fieldError"),
-    sheetCancel: $("sheetCancel"),
-    sheetApply: $("sheetApply"),
-    watermarkToggle: $("watermarkToggle"),
-    watermarkState: $("watermarkState"),
+    captureView: $("captureView"), captureTitle: $("captureTitle"), detailsView: $("detailsView"),
+    detailsTitle: $("detailsTitle"), photoCard: $("photoCard"),
+    flowCapture: $("flowCapture"), flowDetails: $("flowDetails"),
+    photoEmpty: $("photoEmpty"), shotTray: $("shotTray"), photoCount: $("photoCount"), shotGrid: $("shotGrid"),
+    photoActions: $("photoActions"), cameraTrigger: $("cameraTrigger"), cameraLabel: $("cameraLabel"),
+    galleryTrigger: $("galleryTrigger"), cameraInput: $("cameraInput"), galleryInput: $("galleryInput"),
+    photoInfo: $("photoInfo"), photoError: $("photoError"), goDetails: $("goDetails"), goDetailsLabel: $("goDetailsLabel"), goDetailsCount: $("goDetailsCount"),
+    backToCapture: $("backToCapture"), detailsCount: $("detailsCount"), photoList: $("photoList"),
+    locationTrigger: $("locationTrigger"), locationValue: $("locationValue"), locationError: $("locationError"),
+    descriptionTrigger: $("descriptionTrigger"), descriptionValue: $("descriptionValue"), descriptionError: $("descriptionError"),
+    saveButton: $("saveButton"), saveLabel: $("saveLabel"), saveMode: $("saveMode"), saveError: $("saveError"),
+    note: $("note"), noteText: $("noteText"), noteIcon: $("noteIcon"),
+    watermarkToggle: $("watermarkToggle"), watermarkState: $("watermarkState"),
+    fieldDialog: $("fieldDialog"), fieldForm: $("fieldForm"), sheetTitle: $("sheetTitle"), sheetDescription: $("sheetDescription"),
+    sheetClose: $("sheetClose"), optionLegend: $("optionLegend"), sheetOptions: $("sheetOptions"),
+    fieldInputLabel: $("fieldInputLabel"), editState: $("editState"), fieldInput: $("fieldInput"),
+    editCount: $("editCount"), fieldError: $("fieldError"),
+    useBatchButton: $("useBatchButton"), sheetCancel: $("sheetCancel"), sheetApply: $("sheetApply"),
     liveRegion: $("liveRegion")
   };
 
-  let dialogKind = null;
+  let nextPhotoId = 1;
+  let dialogContext = null;
   let dialogOpener = null;
   let announcementTimer = 0;
 
@@ -97,36 +78,62 @@
     announcementTimer = window.setTimeout(function () { els.liveRegion.textContent = message; }, 30);
   }
 
-  /* ---------- Note under the save button ---------- */
-
-  function setNote(message, tone) {
-    els.noteText.textContent = message;
-    els.note.classList.toggle("is-success", tone === "success");
-    els.note.classList.toggle("is-error", tone === "error");
-    els.noteIcon.setAttribute("href", tone === "success" ? "#i-check" : tone === "error" ? "#i-close" : "#i-lock");
-  }
-
-  function resetNote() { setNote(state.watermark ? DEFAULT_NOTE : NOTE_WITHOUT_WATERMARK, ""); }
-
-  /* ---------- Field cards and their inline errors ---------- */
+  function pad2(value) { return String(value).padStart(2, "0"); }
+  function findPhoto(id) { return state.photos.find(function (photo) { return photo.id === id; }) || null; }
 
   function fieldTrigger(kind) { return kind === "location" ? els.locationTrigger : els.descriptionTrigger; }
   function fieldValueNode(kind) { return kind === "location" ? els.locationValue : els.descriptionValue; }
   function fieldErrorNode(kind) { return kind === "location" ? els.locationError : els.descriptionError; }
 
-  function updateFieldUI(kind) {
-    const value = state.fields[kind];
-    const node = fieldValueNode(kind);
-    const trigger = fieldTrigger(kind);
-    if (value) {
-      node.textContent = value;
-      trigger.classList.remove("is-empty");
-      trigger.removeAttribute("title");
+  function getPhotoField(photo, kind) {
+    return photo.custom[kind] ? photo.fields[kind] : state.batchFields[kind];
+  }
+  function getPhotoFields(photo) {
+    return { location: getPhotoField(photo, "location"), description: getPhotoField(photo, "description") };
+  }
+  function photoIsComplete(photo) {
+    return !!(getPhotoField(photo, "location") && getPhotoField(photo, "description"));
+  }
+
+  /* ---------- Note and inline errors ---------- */
+
+  function setNote(message, tone) {
+    els.noteText.textContent = message;
+    els.note.hidden = !message;
+    els.note.classList.toggle("is-success", tone === "success");
+    els.note.classList.toggle("is-error", tone === "error");
+    els.noteIcon.setAttribute("href", tone === "success" ? "#i-check" : tone === "error" ? "#i-close" : "#i-lock");
+  }
+  function resetNote() { setNote("", ""); }
+
+  function clearSaveError() {
+    els.saveError.textContent = "";
+    els.saveError.hidden = true;
+  }
+  function showSaveError(message) {
+    els.saveError.textContent = message;
+    els.saveError.hidden = false;
+  }
+
+  function showPhotoError(message) {
+    if (message) {
+      els.photoError.textContent = message;
+      els.photoError.hidden = false;
+      els.photoCard.classList.add("has-error");
     } else {
-      node.textContent = FIELD_META[kind].emptyText;
-      trigger.classList.add("is-empty");
-      trigger.removeAttribute("title");
+      els.photoError.textContent = "";
+      els.photoError.hidden = true;
+      els.photoCard.classList.remove("has-error");
     }
+  }
+  function clearPhotoError() { showPhotoError(""); }
+
+  /* ---------- Batch fields (used by every photo that has not overridden that field) ---------- */
+
+  function updateFieldUI(kind) {
+    const value = state.batchFields[kind];
+    fieldValueNode(kind).textContent = value || FIELD_META[kind].emptyText;
+    fieldTrigger(kind).classList.toggle("is-empty", !value);
   }
 
   function setFieldError(kind, message) {
@@ -143,7 +150,17 @@
     }
   }
 
+  function clearFieldErrors() {
+    FIELD_KINDS.forEach(function (kind) { setFieldError(kind, ""); });
+    els.photoList.querySelectorAll(".photo-field").forEach(function (button) {
+      button.removeAttribute("aria-invalid");
+      button.classList.remove("is-invalid");
+    });
+  }
+
   /* ---------- The editable option sheet ---------- */
+
+  function sheetKind() { return dialogContext ? dialogContext.kind : null; }
 
   function clearSheetError() {
     els.fieldError.textContent = "";
@@ -158,11 +175,12 @@
   }
 
   function syncDialogState() {
-    if (!dialogKind) return;
-    const meta = FIELD_META[dialogKind];
+    const kind = sheetKind();
+    if (!kind) return;
+    const meta = FIELD_META[kind];
     const value = els.fieldInput.value;
     els.editCount.textContent = value.length + " / " + meta.maxLength;
-    els.editState.hidden = !(value.trim().length > 0 && !meta.options.includes(value));
+    els.editState.hidden = !(value.trim().length > 0 && meta.options.indexOf(value) === -1);
     const radios = els.sheetOptions.querySelectorAll(".option-input");
     for (const radio of radios) radio.checked = radio.value === value;
   }
@@ -205,20 +223,52 @@
     els.sheetOptions.append(fragment);
   }
 
-  function openFieldDialog(kind) {
-    if (!FIELD_META[kind] || els.fieldDialog.open) return;
-    dialogKind = kind;
-    dialogOpener = fieldTrigger(kind);
-    const meta = FIELD_META[kind];
+  function findFieldControl(context) {
+    if (!context) return null;
+    if (context.target.type === "batch") return fieldTrigger(context.kind);
+    return els.photoList.querySelector('.photo-field[data-photo-id="' + context.target.photoId + '"][data-kind="' + context.kind + '"]');
+  }
 
-    els.sheetTitle.textContent = meta.label;
-    els.sheetDescription.textContent = "点选一项，或直接在下方修改文字。";
+  function openFieldDialog(kind, target) {
+    if (!FIELD_META[kind] || els.fieldDialog.open) return;
+    let photo = null;
+    let photoIndex = -1;
+    if (target.type === "photo") {
+      photo = findPhoto(target.photoId);
+      if (!photo) return;
+      photoIndex = state.photos.indexOf(photo);
+    }
+    dialogContext = { kind: kind, target: target };
+    dialogOpener = findFieldControl(dialogContext);
+    const meta = FIELD_META[kind];
+    const currentValue = target.type === "batch" ? state.batchFields[kind] : getPhotoField(photo, kind);
+
+    if (target.type === "batch") {
+      els.sheetTitle.textContent = "整批" + meta.label;
+      els.sheetDescription.textContent = "整批";
+      els.sheetDescription.className = "sheet-description is-batch";
+    } else {
+      els.sheetTitle.textContent = "第 " + (photoIndex + 1) + " 张 · " + meta.label;
+      els.sheetDescription.textContent = "仅本张";
+      els.sheetDescription.className = "sheet-description is-photo";
+    }
+
+    const batchValue = target.type === "photo" ? state.batchFields[kind] : "";
+    const canUseBatch = target.type === "photo" && !!(batchValue && photo.custom[kind]);
+    els.useBatchButton.hidden = !canUseBatch;
+    if (canUseBatch) {
+      els.useBatchButton.textContent = "改用整批信息：" + batchValue;
+      els.useBatchButton.setAttribute("aria-label", "改用整批" + meta.label + "：" + batchValue);
+    } else {
+      els.useBatchButton.removeAttribute("aria-label");
+      els.useBatchButton.textContent = "改用整批信息";
+    }
+
     els.fieldInputLabel.textContent = meta.inputLabel;
     els.fieldInput.maxLength = meta.maxLength;
     els.fieldInput.rows = 2;
     els.fieldInput.placeholder = meta.placeholder;
-    els.fieldInput.value = state.fields[kind];
-    els.editHelp.textContent = "最多 " + meta.maxLength + " 字";
+    els.fieldInput.value = currentValue;
     clearSheetError();
     renderOptions(kind);
     syncDialogState();
@@ -227,7 +277,7 @@
     els.fieldDialog.showModal();
     document.documentElement.classList.add("is-sheet-open");
 
-    if (state.fields[kind].trim()) {
+    if (currentValue.trim()) {
       const checked = els.sheetOptions.querySelector(".option-input:checked");
       if (checked) {
         checked.focus();
@@ -246,9 +296,17 @@
     if (els.fieldDialog.open) els.fieldDialog.close();
   }
 
+  function finishFieldChange() {
+    clearFieldErrors();
+    clearSaveError();
+    resetNote();
+    renderAll();
+  }
+
   function applyFieldDialog() {
-    if (!dialogKind) return;
-    const kind = dialogKind;
+    if (!dialogContext) return;
+    const context = dialogContext;
+    const kind = context.kind;
     const meta = FIELD_META[kind];
     const text = els.fieldInput.value.trim();
     if (!text) {
@@ -256,65 +314,77 @@
       els.fieldInput.focus();
       return;
     }
-    state.fields[kind] = text;
-    updateFieldUI(kind);
-    setFieldError(kind, "");
-    resetNote();
+
+    if (context.target.type === "batch") {
+      state.batchFields[kind] = text;
+      const affected = state.photos.filter(function (photo) { return !photo.custom[kind]; }).length;
+      finishFieldChange();
+      closeFieldDialog();
+      announce(affected
+        ? "整批" + meta.label + "已更新，已套用到 " + affected + " 张照片。"
+        : "整批" + meta.label + "已更新，当前每张照片都单独改过这项。");
+    } else {
+      const photo = findPhoto(context.target.photoId);
+      if (!photo) return;
+      const index = state.photos.indexOf(photo);
+      photo.fields[kind] = text;
+      photo.custom[kind] = text !== state.batchFields[kind];
+      finishFieldChange();
+      closeFieldDialog();
+      announce("第 " + (index + 1) + " 张的" + meta.label + "已更新" + (photo.custom[kind] ? "，只改了这一张。" : "，已与整批一致。"));
+    }
+  }
+
+  function useBatchValue() {
+    if (!dialogContext || dialogContext.target.type !== "photo") return;
+    const context = dialogContext;
+    const kind = context.kind;
+    const photo = findPhoto(context.target.photoId);
+    if (!photo || !state.batchFields[kind]) return;
+    const index = state.photos.indexOf(photo);
+    photo.fields[kind] = state.batchFields[kind];
+    photo.custom[kind] = false;
+    finishFieldChange();
     closeFieldDialog();
-    announce(meta.label + "已更新：" + text);
+    announce("第 " + (index + 1) + " 张的" + FIELD_META[kind].label + "已改用整批信息。");
   }
 
   function onDialogClosed() {
     document.documentElement.classList.remove("is-sheet-open");
-    dialogKind = null;
-    clearSheetError();
+    const context = dialogContext;
     const opener = dialogOpener;
+    clearSheetError();
+    dialogContext = null;
     dialogOpener = null;
-    if (opener && typeof opener.focus === "function") opener.focus({ preventScroll: true });
-  }
-
-  /* ---------- Photo validation and preview ---------- */
-
-  function formatBytes(bytes) {
-    if (bytes < 1024) return bytes + " B";
-    const kb = bytes / 1024;
-    if (kb < 1024) return Math.round(kb) + " KB";
-    return (kb / 1024).toFixed(1) + " MB";
-  }
-
-  function showPhotoError(message) {
-    if (message) {
-      els.photoError.textContent = message;
-      els.photoError.hidden = false;
-      els.photoFrame.classList.add("has-error");
-      els.photoFrame.closest(".photo-card").classList.add("has-error");
-    } else {
-      els.photoError.textContent = "";
-      els.photoError.hidden = true;
-      els.photoFrame.classList.remove("has-error");
-      const card = els.photoFrame.closest(".photo-card");
-      if (card) card.classList.remove("has-error");
+    const target = findFieldControl(context);
+    if (target && !target.disabled) {
+      target.focus({ preventScroll: true });
+    } else if (opener && opener.isConnected && !opener.disabled) {
+      opener.focus({ preventScroll: true });
     }
   }
 
-  function clearPhotoError() { showPhotoError(""); }
+  /* ---------- Photo helpers ---------- */
 
-  function clearSaveError() {
-    els.saveError.textContent = "";
-    els.saveError.hidden = true;
+  function icon(name, className) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("aria-hidden", "true");
+    if (className) svg.setAttribute("class", className);
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "#" + name);
+    svg.append(use);
+    return svg;
   }
 
-  function updateBusyUI() {
-    const busy = state.loadingPhoto || state.saving;
-    els.cameraTrigger.disabled = busy;
-    els.galleryTrigger.disabled = busy;
-    els.saveButton.disabled = busy;
-    els.watermarkToggle.disabled = busy;
-    FIELD_KINDS.forEach(function (kind) { fieldTrigger(kind).disabled = busy; });
-    if (state.loadingPhoto) els.photoFrame.setAttribute("aria-busy", "true");
-    else els.photoFrame.removeAttribute("aria-busy");
-    if (state.saving) els.saveButton.setAttribute("aria-busy", "true");
-    else els.saveButton.removeAttribute("aria-busy");
+  function inputProblem(message) {
+    const error = new Error(message);
+    error.inputProblem = true;
+    return error;
+  }
+
+  function quoteFileName(name) {
+    const clean = String(name || "照片").replace(/[\r\n]+/g, " ").slice(0, 26);
+    return "“" + clean + "”";
   }
 
   function probeImage(url) {
@@ -332,121 +402,410 @@
     });
   }
 
-  function fillFieldsFromRecord(data) {
-    let hasValue = false;
-    for (const kind of FIELD_KINDS) {
-      const meta = FIELD_META[kind];
-      const value = typeof data[kind] === "string" ? data[kind].trim().slice(0, meta.maxLength) : "";
-      state.fields[kind] = value;
-      updateFieldUI(kind);
-      setFieldError(kind, "");
-      if (value) hasValue = true;
+  async function loadPhotoImage(url) {
+    return new Promise(function (resolve, reject) {
+      const image = new Image();
+      image.onload = function () { resolve(image); };
+      image.onerror = function () { reject(new Error("Image could not be decoded")); };
+      image.src = url;
+    });
+  }
+
+  async function preparePhoto(file) {
+    if (!file) throw inputProblem("没有可读取的照片。");
+    if (file.size > MAX_FILE_BYTES) throw inputProblem("超过 30 MB，未添加。");
+    const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+    const format = metadata.detectFormat(head);
+    if (!format) throw inputProblem("格式不支持（仅 JPG、PNG、WebP），未添加。");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const objectUrl = URL.createObjectURL(file);
+    let dimensions;
+    try {
+      dimensions = await probeImage(objectUrl);
+    } catch (error) {
+      URL.revokeObjectURL(objectUrl);
+      throw inputProblem("无法读取，请换一张有效的照片。");
     }
-    if (hasValue) {
-      resetNote();
-      announce("已读取照片里的记录，地点和问题描述已填入，可修改后保存。");
+
+    let record = { status: "none" };
+    try { record = metadata.read(bytes, format) || record; }
+    catch (error) { console.warn("Could not read the embedded record", error); record = { status: "invalid" }; }
+
+    const photo = {
+      id: nextPhotoId++,
+      file: file, bytes: bytes, format: format,
+      width: dimensions.width, height: dimensions.height, objectUrl: objectUrl,
+      fields: { location: "", description: "" },
+      custom: { location: false, description: false },
+      recordStatus: record.status,
+      recordUsed: false
+    };
+
+    if (record.status === "ok" && record.data) {
+      FIELD_KINDS.forEach(function (kind) {
+        const meta = FIELD_META[kind];
+        const raw = typeof record.data[kind] === "string" ? record.data[kind].trim().slice(0, meta.maxLength) : "";
+        if (raw) {
+          photo.fields[kind] = raw;
+          photo.custom[kind] = raw !== state.batchFields[kind];
+          photo.recordUsed = true;
+        }
+      });
+    }
+    return photo;
+  }
+
+  /* ---------- Rendering ---------- */
+
+  function renderShotGrid() {
+    els.shotGrid.replaceChildren();
+    state.photos.forEach(function (photo, index) {
+      const tile = document.createElement("li");
+      tile.className = "shot-tile";
+      const img = document.createElement("img");
+      img.src = photo.objectUrl;
+      img.alt = "第 " + (index + 1) + " 张照片预览";
+      img.decoding = "async";
+      const number = document.createElement("span");
+      number.className = "shot-index";
+      number.setAttribute("aria-hidden", "true");
+      number.textContent = String(index + 1);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "shot-remove";
+      remove.dataset.removePhoto = String(photo.id);
+      remove.setAttribute("aria-label", "移除第 " + (index + 1) + " 张照片");
+      remove.append(icon("i-close"));
+      tile.append(img, number, remove);
+      els.shotGrid.append(tile);
+    });
+
+    const total = state.photos.length;
+    els.photoCount.textContent = String(total);
+    els.shotTray.hidden = total === 0;
+    els.photoEmpty.hidden = total > 0;
+    els.cameraLabel.textContent = total ? "继续拍照" : "拍照";
+    els.goDetails.hidden = total === 0;
+    els.goDetailsLabel.textContent = "填写信息";
+    els.goDetailsCount.textContent = total + " 张";
+    els.photoCard.classList.toggle("has-photos", total > 0);
+  }
+
+  function renderPhotoList() {
+    els.photoList.replaceChildren();
+    state.photos.forEach(function (photo, index) {
+      const fields = getPhotoFields(photo);
+      const complete = !!(fields.location && fields.description);
+      const item = document.createElement("article");
+      item.className = "photo-item";
+      item.dataset.photoId = String(photo.id);
+
+      const img = document.createElement("img");
+      img.className = "photo-item-thumb";
+      img.src = photo.objectUrl;
+      img.alt = "第 " + (index + 1) + " 张照片预览";
+      img.decoding = "async";
+
+      const body = document.createElement("div");
+      body.className = "photo-item-body";
+      const header = document.createElement("div");
+      header.className = "photo-item-head";
+      const title = document.createElement("h4");
+      title.className = "photo-item-title";
+      title.textContent = "第 " + (index + 1) + " 张";
+      const status = document.createElement("span");
+      status.className = "photo-status " + (complete ? "is-complete" : "is-todo");
+      status.textContent = complete ? "已填好" : "待补全";
+      header.append(title, status);
+      if (photo.recordUsed) {
+        const read = document.createElement("span");
+        read.className = "photo-read";
+        read.title = "已读取图片里的记录";
+        read.append(icon("i-check"), document.createTextNode("已读回"));
+        header.append(read);
+      }
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "photo-remove";
+      remove.dataset.removePhoto = String(photo.id);
+      remove.setAttribute("aria-label", "移除第 " + (index + 1) + " 张照片");
+      remove.append(icon("i-close"));
+      header.append(remove);
+      body.append(header);
+
+      const fieldWrap = document.createElement("div");
+      fieldWrap.className = "photo-item-fields";
+      FIELD_KINDS.forEach(function (kind) {
+        const meta = FIELD_META[kind];
+        const value = fields[kind];
+        const custom = !!photo.custom[kind];
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "photo-field" + (value ? "" : " is-missing");
+        button.dataset.photoId = String(photo.id);
+        button.dataset.kind = kind;
+        button.setAttribute("aria-haspopup", "dialog");
+        button.setAttribute("aria-controls", "fieldDialog");
+        button.setAttribute("aria-describedby", "saveError");
+
+        const label = document.createElement("span");
+        label.className = "photo-field-label";
+        label.textContent = meta.shortLabel;
+        const valueNode = document.createElement("span");
+        valueNode.className = "photo-field-value";
+        valueNode.textContent = value || "填写";
+        button.append(label, valueNode);
+        if (value) {
+          const origin = document.createElement("span");
+          origin.className = "photo-origin" + (custom ? " is-custom" : "");
+          origin.textContent = custom ? "本张" : "整批";
+          button.append(origin);
+        }
+        button.append(icon("i-chevron", "photo-field-chevron"));
+        fieldWrap.append(button);
+      });
+      body.append(fieldWrap);
+      item.append(img, body);
+      els.photoList.append(item);
+    });
+  }
+
+  function updateDetailsSummary() {
+    const total = state.photos.length;
+    if (!total) {
+      els.detailsCount.textContent = "0 / 0";
+      els.detailsCount.setAttribute("aria-label", "已填好 0 / 0 张");
+      els.detailsCount.classList.remove("is-done");
+      return;
+    }
+    const done = state.photos.filter(photoIsComplete).length;
+    els.detailsCount.textContent = done + " / " + total;
+    els.detailsCount.setAttribute("aria-label", "已填好 " + done + " / " + total + " 张");
+    els.detailsCount.classList.toggle("is-done", done === total);
+  }
+
+  function saveLabelText() {
+    const total = state.photos.length;
+    return total ? "保存 " + total + " 张" : "保存照片";
+  }
+
+  function updateSaveLabel() {
+    els.saveLabel.textContent = saveLabelText();
+    els.saveMode.textContent = state.watermark ? "带水印" : "原格式";
+    els.saveMode.hidden = state.saving || !state.photos.length;
+  }
+
+  function updateFlowSteps(isDetails) {
+    els.flowCapture.classList.toggle("is-active", !isDetails);
+    els.flowCapture.classList.toggle("is-complete", isDetails);
+    els.flowDetails.classList.toggle("is-active", isDetails);
+    if (isDetails) {
+      els.flowCapture.removeAttribute("aria-current");
+      els.flowDetails.setAttribute("aria-current", "step");
+    } else {
+      els.flowDetails.removeAttribute("aria-current");
+      els.flowCapture.setAttribute("aria-current", "step");
     }
   }
 
-  function commitPhoto(photo, record) {
-    if (state.photo) URL.revokeObjectURL(state.photo.objectUrl);
-    state.photo = photo;
-    els.photoPreview.src = photo.objectUrl;
-    els.photoPreview.hidden = false;
-    els.photoEmpty.hidden = true;
-    els.photoFrame.classList.remove("is-empty");
-    els.photoPreview.alt = "现场照片预览：" + (photo.file.name || "照片") + "，" + photo.width + " × " + photo.height + " 像素";
-    const hasRecord = record && record.status === "ok";
-    els.readBadge.hidden = !hasRecord;
-    if (hasRecord) fillFieldsFromRecord(record.data);
-    clearPhotoError();
-    clearSaveError();
-    resetNote();
-    els.photoInfo.textContent = photo.width + " × " + photo.height + " px · " + formatBytes(photo.file.size) + (record && record.status === "invalid" ? " · 图片中的记录无法读取" : "");
+  function updateBusyUI() {
+    const busy = state.loadingPhoto || state.saving;
+    els.cameraTrigger.disabled = busy;
+    els.galleryTrigger.disabled = busy;
+    els.goDetails.disabled = busy || state.photos.length === 0;
+    els.backToCapture.disabled = busy;
+    els.saveButton.disabled = busy;
+    els.watermarkToggle.disabled = busy;
+    FIELD_KINDS.forEach(function (kind) { fieldTrigger(kind).disabled = busy; });
+    els.shotGrid.querySelectorAll(".shot-remove").forEach(function (button) { button.disabled = busy; });
+    els.photoList.querySelectorAll(".photo-field, .photo-remove").forEach(function (button) { button.disabled = busy; });
+    if (state.loadingPhoto) els.photoCard.setAttribute("aria-busy", "true");
+    else els.photoCard.removeAttribute("aria-busy");
+    if (state.saving) {
+      els.saveButton.setAttribute("aria-busy", "true");
+      els.detailsView.setAttribute("aria-busy", "true");
+    } else {
+      els.saveButton.removeAttribute("aria-busy");
+      els.detailsView.removeAttribute("aria-busy");
+    }
   }
 
-  async function handlePhotoFile(file) {
-    if (!file || state.loadingPhoto) return;
+  function renderAll() {
+    renderShotGrid();
+    FIELD_KINDS.forEach(updateFieldUI);
+    renderPhotoList();
+    updateDetailsSummary();
+    updateSaveLabel();
+    updateFlowSteps(state.view === "details");
+    updateBusyUI();
+  }
+
+  function showView(view) {
+    if (view === "details" && state.photos.length === 0) return;
+    state.view = view;
+    const isDetails = view === "details";
+    els.captureView.hidden = isDetails;
+    els.detailsView.hidden = !isDetails;
+    renderAll();
+    window.scrollTo(0, 0);
+    const heading = isDetails ? els.detailsTitle : els.captureTitle;
+    if (heading && typeof heading.focus === "function") heading.focus({ preventScroll: true });
+  }
+
+  /* ---------- Reading several files, and removing one photo ---------- */
+
+  async function handlePhotoFiles(fileList) {
+    if (state.loadingPhoto || state.saving) return;
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+
     state.loadingPhoto = true;
     updateBusyUI();
-    const previousInfo = els.photoInfo.textContent;
-    els.photoInfo.textContent = "正在读取照片…";
-    let pendingUrl = null;
-    let committed = false;
-    try {
-      if (file.size > MAX_FILE_BYTES) {
-        showPhotoError("照片大小超过 30 MB，请选择小一点的照片。");
-        return;
-      }
-      const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-      const format = metadata.detectFormat(head);
-      if (!format) {
-        showPhotoError("暂不支持这个图片格式，请选择 JPG、PNG 或 WebP 照片。");
-        return;
-      }
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      pendingUrl = URL.createObjectURL(file);
-      let dimensions;
+    clearPhotoError();
+    clearSaveError();
+
+    let added = 0;
+    let readCount = 0;
+    let invalidCount = 0;
+    const failures = [];
+
+    for (let index = 0; index < files.length; index += 1) {
+      els.photoInfo.textContent = files.length > 1
+        ? "正在读取 " + (index + 1) + " / " + files.length + " 张照片…"
+        : "正在读取照片…";
       try {
-        dimensions = await probeImage(pendingUrl);
-      } catch (_) {
-        URL.revokeObjectURL(pendingUrl);
-        pendingUrl = null;
-        showPhotoError("这张图片无法读取，请换一张有效的照片。");
-        return;
+        const photo = await preparePhoto(files[index]);
+        state.photos.push(photo);
+        added += 1;
+        if (photo.recordUsed) readCount += 1;
+        if (photo.recordStatus === "invalid") invalidCount += 1;
+        resetNote();
+        renderAll();
+      } catch (error) {
+        if (error && error.inputProblem) {
+          failures.push(quoteFileName(files[index].name) + error.message);
+        } else {
+          console.error(error);
+          failures.push(quoteFileName(files[index].name) + "读取失败，未添加。");
+        }
       }
-      const record = metadata.read(bytes, format);
-      const photo = { file: file, bytes: bytes, format: format, width: dimensions.width, height: dimensions.height, objectUrl: pendingUrl };
-      pendingUrl = null;
-      commitPhoto(photo, record);
-      committed = true;
-    } catch (error) {
-      console.error(error);
-      showPhotoError("读取照片时遇到问题，请重试或换一张照片。");
-    } finally {
-      if (!committed && pendingUrl) URL.revokeObjectURL(pendingUrl);
-      if (!committed) els.photoInfo.textContent = previousInfo;
-      state.loadingPhoto = false;
-      updateBusyUI();
+    }
+
+    state.loadingPhoto = false;
+    els.photoInfo.textContent = DEFAULT_PHOTO_INFO;
+    renderAll();
+
+    const messages = [];
+    if (failures.length) {
+      let failureText = failures.slice(0, 2).join(" ");
+      if (failures.length > 2) failureText += " 另有 " + (failures.length - 2) + " 张未添加。";
+      messages.push(failureText);
+    }
+    if (invalidCount) messages.push("有 " + invalidCount + " 张照片里的旧记录无法读取，已添加，可手动填写。");
+    if (messages.length) showPhotoError(messages.join(" ")); else clearPhotoError();
+
+    if (added) {
+      announce("已添加 " + added + " 张照片，共 " + state.photos.length + " 张。"
+        + (readCount ? "其中 " + readCount + " 张已读回原记录。" : "")
+        + (failures.length ? " " + failures.length + " 张未添加。" : ""));
     }
   }
 
-  /* ---------- Validation and download ---------- */
+  function removePhotoById(id) {
+    if (state.loadingPhoto || state.saving) return;
+    const index = state.photos.findIndex(function (photo) { return photo.id === id; });
+    if (index < 0) return;
+    const wasDetails = state.view === "details";
+    const removed = state.photos.splice(index, 1)[0];
+    URL.revokeObjectURL(removed.objectUrl);
+
+    clearFieldErrors();
+    clearSaveError();
+    clearPhotoError();
+    resetNote();
+
+    if (!state.photos.length) {
+      if (wasDetails) showView("capture"); else renderAll();
+      announce("已移除第 " + (index + 1) + " 张照片，现在没有照片。");
+      els.cameraTrigger.focus({ preventScroll: true });
+      return;
+    }
+
+    const nextPhoto = state.photos[index] || state.photos[index - 1];
+    renderAll();
+    announce("已移除第 " + (index + 1) + " 张照片，还剩 " + state.photos.length + " 张。");
+    window.requestAnimationFrame(function () {
+      let target = null;
+      if (wasDetails) {
+        target = els.photoList.querySelector('.photo-field[data-photo-id="' + nextPhoto.id + '"]');
+      } else {
+        target = els.shotGrid.querySelector('.shot-remove[data-remove-photo="' + nextPhoto.id + '"]');
+      }
+      if (!target) target = els.cameraTrigger;
+      if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
+    });
+  }
+
+  /* ---------- Validation ---------- */
 
   function validateForSave() {
-    let firstInvalid = null;
-    if (!state.photo) {
-      showPhotoError("请先拍照或上传一张现场照片。");
-      firstInvalid = els.cameraTrigger;
-    } else {
-      clearPhotoError();
-    }
-    for (const kind of FIELD_KINDS) {
-      if (!state.fields[kind]) {
-        setFieldError(kind, FIELD_META[kind].requiredMessage);
-        if (!firstInvalid) firstInvalid = fieldTrigger(kind);
-      } else {
-        setFieldError(kind, "");
-      }
-    }
-    if (firstInvalid) {
-      resetNote();
-      firstInvalid.focus();
-      announce("请补全必填信息后再保存。");
+    clearSaveError();
+    if (!state.photos.length) {
+      showPhotoError("请先拍照或上传现场照片。");
+      els.cameraTrigger.focus();
       return false;
     }
-    clearSaveError();
-    return true;
+
+    clearFieldErrors();
+    const missing = [];
+    const missingInherited = { location: false, description: false };
+    let firstInvalid = null;
+
+    state.photos.forEach(function (photo, index) {
+      let photoMissing = false;
+      FIELD_KINDS.forEach(function (kind) {
+        if (getPhotoField(photo, kind)) return;
+        photoMissing = true;
+        if (!photo.custom[kind]) missingInherited[kind] = true;
+        const control = els.photoList.querySelector('.photo-field[data-photo-id="' + photo.id + '"][data-kind="' + kind + '"]');
+        if (control) {
+          control.setAttribute("aria-invalid", "true");
+          control.classList.add("is-invalid");
+          if (!firstInvalid) firstInvalid = control;
+        }
+      });
+      if (photoMissing) missing.push(index + 1);
+    });
+
+    FIELD_KINDS.forEach(function (kind) {
+      if (!missingInherited[kind]) return;
+      const affected = state.photos.filter(function (photo) {
+        return !photo.custom[kind] && !getPhotoField(photo, kind);
+      }).length;
+      setFieldError(kind, "整批" + FIELD_META[kind].label + "还没填，影响 " + affected + " 张照片。");
+    });
+
+    if (!missing.length) return true;
+
+    let shown = missing.slice(0, 8).join("、");
+    if (missing.length > 8) shown += "…";
+    showSaveError("还有 " + missing.length + " 张照片的信息没填完整（第 " + shown + " 张）。请补齐标红的字段再保存。");
+
+    const firstBatchMissing = FIELD_KINDS.find(function (kind) { return missingInherited[kind]; });
+    const focusTarget = firstBatchMissing ? fieldTrigger(firstBatchMissing) : firstInvalid;
+    if (focusTarget) focusTarget.focus();
+    announce("还有 " + missing.length + " 张照片的信息没填完整，请补齐标红的字段。");
+    return false;
   }
 
-  function pad2(value) { return String(value).padStart(2, "0"); }
-  function buildDownloadName(format, when) {
-    const now = when || new Date();
-    const stamp = now.getFullYear() + pad2(now.getMonth() + 1) + pad2(now.getDate()) + "_" + pad2(now.getHours()) + pad2(now.getMinutes()) + pad2(now.getSeconds());
-    return "现场记录_" + stamp + "." + EXTENSIONS[format];
-  }
+  /* ---------- Download names and the visible footer watermark ---------- */
 
-  /* ---------- Visible footer watermark (added below the untouched photo area) ---------- */
+  function buildDownloadName(format, when, index, total) {
+    const stamp = when.getFullYear() + pad2(when.getMonth() + 1) + pad2(when.getDate())
+      + "_" + pad2(when.getHours()) + pad2(when.getMinutes()) + pad2(when.getSeconds());
+    const sequence = total > 1 ? "_" + pad2(index + 1) : "";
+    return "现场记录_" + stamp + sequence + "." + EXTENSIONS[format];
+  }
 
   function watermarkTime(date) {
     return date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate())
@@ -558,7 +917,8 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(els.photoPreview, 0, 0, photo.width, photo.height);
+    const image = await loadPhotoImage(photo.objectUrl);
+    ctx.drawImage(image, 0, 0, photo.width, photo.height);
     ctx.save();
     ctx.translate(0, photo.height);
     paintWatermark(ctx, photo.width, layout);
@@ -569,65 +929,106 @@
         else reject(new Error("JPEG export failed"));
       }, "image/jpeg", WATERMARK_JPEG_QUALITY);
     });
-    return { blob: blob, height: canvas.height };
+    const renderedHeight = canvas.height;
+    canvas.width = 1;
+    canvas.height = 1;
+    return { blob: blob, height: renderedHeight };
   }
 
-  function showSaveError(message) {
-    els.saveError.textContent = message;
-    els.saveError.hidden = false;
+  function startDownload(blob, filename) {
+    const downloadUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = downloadUrl;
+    anchor.download = filename;
+    anchor.hidden = true;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(downloadUrl); }, 60000);
   }
 
   async function handleSave() {
     if (state.loadingPhoto || state.saving) return;
     clearSaveError();
     if (!validateForSave()) return;
-    const savedAt = new Date();
-    const fields = { location: state.fields.location, description: state.fields.description };
+
+    const photos = state.photos.slice();
+    const fieldsList = photos.map(getPhotoFields);
+    const total = photos.length;
     const useWatermark = state.watermark;
-    if (useWatermark && state.photo.width * state.photo.height > WATERMARK_MAX_PIXELS) {
-      showSaveError("这张照片超过 2400 万像素，加水印可能耗尽手机内存。请关闭「现场水印」，改用原图保存。");
-      announce("照片像素过多，请关闭现场水印后保存原图。");
-      return;
+
+    if (useWatermark) {
+      const tooBig = photos.findIndex(function (photo) { return photo.width * photo.height > WATERMARK_MAX_PIXELS; });
+      if (tooBig !== -1) {
+        const message = total > 1
+          ? "第 " + (tooBig + 1) + " 张照片超过 2400 万像素，加水印可能耗尽手机内存。请关闭「现场水印」，改用原图保存整批。"
+          : "这张照片超过 2400 万像素，加水印可能耗尽手机内存。请关闭「现场水印」，改用原图保存。";
+        showSaveError(message);
+        announce("照片像素过多，请关闭现场水印后保存原图。");
+        return;
+      }
     }
+
+    const savedAt = new Date();
     state.saving = true;
-    els.saveLabel.textContent = useWatermark ? "正在生成水印…" : "正在生成…";
+    resetNote();
+    els.saveMode.hidden = true;
+    els.saveLabel.textContent = total === 1
+      ? (useWatermark ? "正在生成水印…" : "正在生成…")
+      : (useWatermark ? "正在生成 1/" + total + " 张…" : "正在保存 1/" + total + " 张…");
     updateBusyUI();
+    let failedIndex = 0;
+
     try {
-      let output;
-      let outputFormat;
-      if (useWatermark) {
-        const marked = await renderWatermarkedPhoto(state.photo, fields, savedAt);
-        const bytes = new Uint8Array(await marked.blob.arrayBuffer());
-        outputFormat = "jpeg";
-        output = metadata.embed(bytes, outputFormat, { location: fields.location, description: fields.description, savedAt: savedAt });
-      } else {
-        outputFormat = state.photo.format;
-        output = metadata.embed(state.photo.bytes, outputFormat, { location: fields.location, description: fields.description, savedAt: savedAt });
+      for (let index = 0; index < total; index += 1) {
+        failedIndex = index;
+        if (total > 1) {
+          els.saveLabel.textContent = (useWatermark ? "正在生成 " : "正在保存 ") + (index + 1) + "/" + total + " 张…";
+        }
+        if (index > 0) await new Promise(function (resolve) { window.setTimeout(resolve, 0); });
+
+        const photo = photos[index];
+        const fields = fieldsList[index];
+        let output;
+        let outputFormat;
+
+        if (useWatermark) {
+          const marked = await renderWatermarkedPhoto(photo, fields, savedAt);
+          const markedBytes = new Uint8Array(await marked.blob.arrayBuffer());
+          outputFormat = "jpeg";
+          output = metadata.embed(markedBytes, outputFormat, { location: fields.location, description: fields.description, savedAt: savedAt });
+        } else {
+          outputFormat = photo.format;
+          output = metadata.embed(photo.bytes, outputFormat, { location: fields.location, description: fields.description, savedAt: savedAt });
+        }
+
+        const check = metadata.read(output, outputFormat);
+        if (check.status !== "ok" || check.data.location !== fields.location || check.data.description !== fields.description) {
+          throw new Error("Saved record did not verify");
+        }
+        const blob = new Blob([output], { type: MIME_TYPES[outputFormat] });
+        startDownload(blob, buildDownloadName(outputFormat, savedAt, index, total));
       }
-      const check = metadata.read(output, outputFormat);
-      if (check.status !== "ok" || check.data.location !== fields.location || check.data.description !== fields.description) {
-        throw new Error("Saved record did not verify");
-      }
-      const blob = new Blob([output], { type: MIME_TYPES[outputFormat] });
-      const downloadUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = downloadUrl;
-      anchor.download = buildDownloadName(outputFormat, savedAt);
-      anchor.hidden = true;
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(function () { URL.revokeObjectURL(downloadUrl); }, 30000);
-      setNote(useWatermark ? "已生成带水印的新照片并开始下载，原图保持不变" : "已生成新照片并开始下载，原图保持不变", "success");
+
+      setNote(total === 1 ? "已保存，正在下载" : "已保存 " + total + " 张，正在下载", "success");
     } catch (error) {
       console.error(error);
       resetNote();
-      const message = useWatermark ? "生成带水印照片时遇到问题。请重试，或关闭「现场水印」后保存原图（原照片没有被改动）。" : "生成新照片时遇到问题，请重试。原照片没有被改动。";
+      let message;
+      if (total === 1) {
+        message = useWatermark
+          ? "生成带水印照片时遇到问题。请重试，或关闭「现场水印」后保存原图（原照片没有被改动）。"
+          : "生成新照片时遇到问题，请重试。原照片没有被改动。";
+      } else {
+        message = useWatermark
+          ? "第 " + (failedIndex + 1) + " 张照片生成时遇到问题。保存已中断，原照片没有被改动；请重试，或关闭「现场水印」后保存原图。"
+          : "第 " + (failedIndex + 1) + " 张照片生成时遇到问题。保存已中断，原照片没有被改动；请重试。";
+      }
       showSaveError(message);
-      announce(message);
+      announce("保存中断，请查看提示。");
     } finally {
       state.saving = false;
-      els.saveLabel.textContent = state.watermark ? "保存带水印的照片" : "保存原图（仅写入信息）";
+      updateSaveLabel();
       updateBusyUI();
     }
   }
@@ -640,24 +1041,49 @@
 
     [els.cameraInput, els.galleryInput].forEach(function (input) {
       input.addEventListener("change", function () {
-        const file = input.files && input.files[0];
+        const files = input.files ? Array.from(input.files) : [];
         input.value = "";
-        if (file) handlePhotoFile(file);
+        if (files.length) handlePhotoFiles(files);
       });
     });
 
     FIELD_KINDS.forEach(function (kind) {
-      fieldTrigger(kind).addEventListener("click", function () { openFieldDialog(kind); });
+      fieldTrigger(kind).addEventListener("click", function () {
+        openFieldDialog(kind, { type: "batch" });
+      });
+    });
+
+    els.photoList.addEventListener("click", function (event) {
+      const field = event.target.closest ? event.target.closest(".photo-field") : null;
+      if (field) {
+        if (field.disabled) return;
+        openFieldDialog(field.dataset.kind, { type: "photo", photoId: Number(field.dataset.photoId) });
+        return;
+      }
+      const remove = event.target.closest ? event.target.closest("[data-remove-photo]") : null;
+      if (remove) removePhotoById(Number(remove.dataset.removePhoto));
+    });
+
+    els.shotGrid.addEventListener("click", function (event) {
+      const remove = event.target.closest ? event.target.closest("[data-remove-photo]") : null;
+      if (remove) removePhotoById(Number(remove.dataset.removePhoto));
+    });
+
+    els.goDetails.addEventListener("click", function () {
+      if (!state.loadingPhoto && !state.saving) showView("details");
+    });
+    els.backToCapture.addEventListener("click", function () {
+      if (!state.loadingPhoto && !state.saving) showView("capture");
     });
 
     els.fieldInput.addEventListener("input", function () {
       clearSheetError();
       syncDialogState();
     });
-
     els.sheetApply.addEventListener("click", applyFieldDialog);
     els.sheetCancel.addEventListener("click", closeFieldDialog);
     els.sheetClose.addEventListener("click", closeFieldDialog);
+    els.useBatchButton.addEventListener("click", useBatchValue);
     els.fieldForm.addEventListener("submit", function (event) { event.preventDefault(); applyFieldDialog(); });
     els.fieldDialog.addEventListener("click", function (event) {
       if (event.target === els.fieldDialog) closeFieldDialog();
@@ -676,30 +1102,28 @@
       state.watermark = els.watermarkToggle.checked;
       clearSaveError();
       updateWatermarkUI();
+      updateSaveLabel();
       resetNote();
-      announce(state.watermark ? "已开启现场水印，保存时附在照片底部。" : "已关闭现场水印，将无损保存原图并写入信息。");
+      announce(state.watermark ? "已开启现场水印，保存时附在每张照片底部。" : "已关闭现场水印，将无损保存原图并写入信息。");
     });
 
     window.addEventListener("pagehide", function (event) {
-      if (!event.persisted && state.photo) URL.revokeObjectURL(state.photo.objectUrl);
+      if (!event.persisted) state.photos.forEach(function (photo) { URL.revokeObjectURL(photo.objectUrl); });
     });
-  }
-
-  function init() {
-    updateFieldUI("location");
-    updateFieldUI("description");
-    updateWatermarkUI();
-    resetNote();
-    updateBusyUI();
-    bindEvents();
   }
 
   function updateWatermarkUI() {
     els.watermarkToggle.checked = state.watermark;
     els.watermarkState.textContent = state.watermark ? "已开启" : "已关闭";
-    if (!state.saving && !state.loadingPhoto) {
-      els.saveLabel.textContent = state.watermark ? "保存带水印的照片" : "保存原图（仅写入信息）";
-    }
+    els.watermarkState.classList.toggle("is-off", !state.watermark);
+  }
+
+  function init() {
+    bindEvents();
+    updateWatermarkUI();
+    renderAll();
+    resetNote();
+    updateBusyUI();
   }
 
   init();

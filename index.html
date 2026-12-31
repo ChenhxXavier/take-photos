@@ -4,9 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f3f0e7">
-  <meta name="description" content="现场记：拍照或上传照片，把地点和问题描述以 JSON 写入新照片，并在本机保存。">
-  <meta name="description" content="现场记：拍照或上传照片，写下地点和问题，在本机保存带现场水印的新照片。">
-  <title>现场记 · 把记录留在照片里</title>
+  <meta name="description" content="现场记：先连续拍多张现场照片，再整批或逐张填写地点和问题，在本机保存带现场水印的照片。">
+  <title>现场记 · 先拍多张，再一次记清</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <script src="metadata.js" defer></script>
@@ -27,6 +26,9 @@
     </symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24">
       <path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24">
+      <path d="M20 12H4m6-6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
     <symbol id="i-lock" viewBox="0 0 24 24">
       <rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
@@ -52,81 +54,127 @@
           <path d="M9.5 14.5v-2.3a2.2 2.2 0 0 1 2.2-2.2h2.5m9.8 0h2.5a2.2 2.2 0 0 1 2.2 2.2v2.3m0 7v2.3a2.2 2.2 0 0 1-2.2 2.2h-2.5m-9.8 0H11.7a2.2 2.2 0 0 1-2.2-2.2v-2.3" fill="none" stroke="#fffdf8" stroke-width="2" stroke-linecap="round"/>
           <circle cx="18" cy="18" r="3.3" fill="#f08a5c"/>
         </svg>
-        <span class="brand-name">现场记</span>
+        <h1 class="brand-name" id="pageTitle">现场记</h1>
       </div>
       <span class="local-chip"><svg aria-hidden="true"><use href="#i-lock"/></svg>本机处理</span>
     </header>
 
-    <section class="hero" aria-labelledby="pageTitle">
-      <h1 id="pageTitle">拍下现场，<span class="title-accent">记清问题</span></h1>
-      <p>选张照片，写下地点和问题。保存时在本机加上现场水印。</p>
-    </section>
+    <nav class="flow-steps" aria-label="拍摄进度">
+      <ol>
+        <li class="flow-step is-active" id="flowCapture" aria-current="step">
+          <span class="flow-dot" aria-hidden="true"><span class="flow-number">1</span><svg class="flow-check"><use href="#i-check"/></svg></span>
+          <span class="flow-label">拍摄</span>
+        </li>
+        <li class="flow-step" id="flowDetails">
+          <span class="flow-dot" aria-hidden="true"><span class="flow-number">2</span><svg class="flow-check"><use href="#i-check"/></svg></span>
+          <span class="flow-label">填写</span>
+        </li>
+      </ol>
+    </nav>
 
-    <section class="photo-card" aria-label="现场照片">
-      <div class="photo-frame is-empty" id="photoFrame">
-        <div class="photo-empty" id="photoEmpty">
+    <section class="capture-view" id="captureView" aria-labelledby="captureTitle">
+      <div class="view-head">
+        <h2 class="view-title" id="captureTitle" tabindex="-1">拍摄现场</h2>
+      </div>
+
+      <div class="photo-card" id="photoCard">
+        <div class="shot-empty" id="photoEmpty">
           <span class="photo-empty-mark" aria-hidden="true"><svg><use href="#i-camera"/></svg></span>
-          <p class="photo-empty-title">添加一张现场照片</p>
+          <span class="sr-only">还没有照片</span>
         </div>
-        <img class="photo-preview" id="photoPreview" alt="" decoding="async" hidden>
-        <span class="read-badge" id="readBadge" hidden><svg aria-hidden="true"><use href="#i-check"/></svg>已读取图片里的记录</span>
-        <div class="photo-actions" id="photoActions" aria-label="照片来源">
+        <div class="shot-tray" id="shotTray" hidden>
+          <div class="shot-tray-head">
+            <h3 id="shotCountLabel"><span id="photoCount">0</span><span class="shot-count-unit">张已拍</span></h3>
+          </div>
+          <ul class="shot-grid" id="shotGrid" aria-label="已拍照片"></ul>
+        </div>
+        <div class="photo-actions" id="photoActions" aria-label="添加照片">
           <button class="photo-action photo-action--camera" id="cameraTrigger" type="button" aria-describedby="photoInfo photoError">
-            <svg aria-hidden="true"><use href="#i-camera"/></svg>拍照
+            <svg aria-hidden="true"><use href="#i-camera"/></svg><span id="cameraLabel">拍照</span>
           </button>
           <button class="photo-action photo-action--gallery" id="galleryTrigger" type="button" aria-describedby="photoInfo photoError">
-            <svg aria-hidden="true"><use href="#i-image"/></svg>上传照片
+            <svg aria-hidden="true"><use href="#i-image"/></svg><span>相册多选</span>
           </button>
         </div>
       </div>
-      <p class="photo-info" id="photoInfo">支持 JPG、PNG、WebP · 最大 30 MB</p>
+      <p class="photo-info" id="photoInfo">支持 JPG、PNG、WebP · 每张最大 30 MB</p>
       <p class="inline-error" id="photoError" role="alert" hidden></p>
       <input id="cameraInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
-      <input id="galleryInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+      <input id="galleryInput" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+
+      <button class="save-button next-button" id="goDetails" type="button" hidden>
+        <span id="goDetailsLabel">填写信息</span>
+        <span class="next-meta"><span class="next-count" id="goDetailsCount">0 张</span><span class="button-arrow" aria-hidden="true">→</span></span>
+      </button>
     </section>
 
-    <section class="watermark" aria-labelledby="watermarkTitle">
-      <div class="watermark-copy">
-        <div class="watermark-head">
-          <h2 id="watermarkTitle">现场水印</h2>
-          <span class="watermark-state" id="watermarkState">已开启</span>
+    <section class="details-view" id="detailsView" aria-labelledby="detailsTitle" hidden>
+      <div class="details-top">
+        <button class="back-button" id="backToCapture" type="button">
+          <svg aria-hidden="true"><use href="#i-arrow-left"/></svg>继续拍摄
+        </button>
+      </div>
+      <div class="details-heading">
+        <h2 class="view-title" id="detailsTitle" tabindex="-1">填写信息</h2>
+        <p class="details-count" id="detailsCount">0 张照片</p>
+      </div>
+
+      <section class="batch-panel" aria-labelledby="batchTitle">
+        <div class="section-head">
+          <h3 id="batchTitle">整批填写</h3>
         </div>
-        <p id="watermarkHelp">保存时附在底部：时间、地点、问题</p>
-      </div>
-      <label class="watermark-control">
-        <input id="watermarkToggle" type="checkbox" role="switch" checked aria-labelledby="watermarkTitle" aria-describedby="watermarkHelp">
-        <span class="watermark-track" aria-hidden="true"></span>
-      </label>
-    </section>
+        <div class="fields batch-fields" aria-label="整批信息">
+          <div class="field" data-field="location">
+            <button class="field-trigger is-empty" id="locationTrigger" type="button" aria-haspopup="dialog" aria-controls="fieldDialog" aria-describedby="locationError">
+              <span class="field-kicker">地点 <span class="required">必选</span></span>
+              <span class="field-value" id="locationValue">选择地点</span>
+              <svg class="field-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+            </button>
+            <p class="inline-error" id="locationError" role="alert" hidden></p>
+          </div>
+          <div class="field" data-field="description">
+            <button class="field-trigger is-empty" id="descriptionTrigger" type="button" aria-haspopup="dialog" aria-controls="fieldDialog" aria-describedby="descriptionError">
+              <span class="field-kicker">问题描述 <span class="required">必选</span></span>
+              <span class="field-value" id="descriptionValue">选择问题描述</span>
+              <svg class="field-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+            </button>
+            <p class="inline-error" id="descriptionError" role="alert" hidden></p>
+          </div>
+        </div>
+      </section>
 
-    <section class="fields" aria-label="补充信息">
-      <div class="field" data-field="location">
-        <button class="field-trigger is-empty" id="locationTrigger" type="button" aria-haspopup="dialog" aria-controls="fieldDialog" aria-describedby="locationError">
-          <span class="field-kicker">地点 <span class="required">必选</span></span>
-          <span class="field-value" id="locationValue">选择地点</span>
-          <svg class="field-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-        </button>
-        <p class="inline-error" id="locationError" role="alert" hidden></p>
-      </div>
-      <div class="field" data-field="description">
-        <button class="field-trigger is-empty" id="descriptionTrigger" type="button" aria-haspopup="dialog" aria-controls="fieldDialog" aria-describedby="descriptionError">
-          <span class="field-kicker">问题描述 <span class="required">必选</span></span>
-          <span class="field-value" id="descriptionValue">选择问题描述</span>
-          <svg class="field-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-        </button>
-        <p class="inline-error" id="descriptionError" role="alert" hidden></p>
-      </div>
-    </section>
+      <section class="per-photo" aria-labelledby="perPhotoTitle">
+        <div class="section-head">
+          <h3 id="perPhotoTitle">逐张调整</h3>
+        </div>
+        <div class="photo-list" id="photoList"></div>
+      </section>
 
-    <button class="save-button" id="saveButton" type="button" aria-describedby="note">
-      <svg aria-hidden="true"><use href="#i-download"/></svg>
-      <span id="saveLabel">保存带水印的照片</span>
-    </button>
-    <p class="inline-error save-error" id="saveError" role="alert" hidden></p>
-    <p class="bottom-note" id="note" role="status" aria-live="polite">
-      <svg class="note-icon" aria-hidden="true"><use id="noteIcon" href="#i-lock"/></svg>
-      <span id="noteText">水印和记录在本机生成 · 不上传服务器</span>
-    </p>
+      <section class="watermark" aria-labelledby="watermarkTitle">
+        <span class="watermark-sample" aria-hidden="true"></span>
+        <div class="watermark-copy">
+          <div class="watermark-head">
+            <h2 id="watermarkTitle">现场水印</h2>
+            <span class="watermark-state" id="watermarkState">已开启</span>
+          </div>
+        </div>
+        <label class="watermark-control">
+          <input id="watermarkToggle" type="checkbox" role="switch" checked aria-labelledby="watermarkTitle">
+          <span class="watermark-track" aria-hidden="true"></span>
+        </label>
+      </section>
+
+      <button class="save-button" id="saveButton" type="button" aria-describedby="note">
+        <svg aria-hidden="true"><use href="#i-download"/></svg>
+        <span id="saveLabel">保存照片</span>
+        <span class="save-mode" id="saveMode">带水印</span>
+      </button>
+      <p class="inline-error save-error" id="saveError" role="alert" hidden></p>
+      <p class="bottom-note" id="note" role="status" aria-live="polite" hidden>
+        <svg class="note-icon" aria-hidden="true"><use id="noteIcon" href="#i-lock"/></svg>
+        <span id="noteText"></span>
+      </p>
+    </section>
   </main>
 
   <dialog class="field-dialog" id="fieldDialog" aria-labelledby="sheetTitle" aria-describedby="sheetDescription">
@@ -134,7 +182,7 @@
       <div class="sheet-head">
         <div>
           <h2 id="sheetTitle">地点</h2>
-          <p class="sheet-description" id="sheetDescription">点选一项，或直接在下方修改文字。</p>
+          <p class="sheet-description" id="sheetDescription">整批</p>
         </div>
         <button class="icon-button" id="sheetClose" type="button" aria-label="关闭">
           <svg aria-hidden="true"><use href="#i-close"/></svg>
@@ -148,13 +196,15 @@
 
       <div class="sheet-edit">
         <div class="edit-head">
-          <label id="fieldInputLabel" for="fieldInput">地点内容（可编辑）</label>
+          <label id="fieldInputLabel" for="fieldInput">地点内容</label>
           <span class="edit-state" id="editState" hidden>已修改</span>
         </div>
-        <textarea id="fieldInput" rows="2" maxlength="40" placeholder="" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-describedby="editHelp editCount fieldError"></textarea>
-        <div class="edit-meta"><span id="editHelp">最多 40 字</span><span id="editCount">0 / 40</span></div>
+        <textarea id="fieldInput" rows="2" maxlength="40" placeholder="" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-describedby="editCount fieldError"></textarea>
+        <div class="edit-meta"><span id="editCount">0 / 40</span></div>
         <p class="inline-error" id="fieldError" role="alert" hidden></p>
       </div>
+
+      <button class="inherit-button" id="useBatchButton" type="button" hidden>改用整批信息</button>
 
       <div class="sheet-actions">
         <button class="button-secondary" id="sheetCancel" type="button">取消</button>
